@@ -5,7 +5,7 @@ services:
   qcc:
     # 远程镜像：tag 由 CI 发布（ghcr.io/<owner>/<repo>）
     # 若需固定版本，将 :latest 改为具体 tag（如 :1.2.3）
-    image: ghcr.io/liyue201/quantum-cryptocraphy:latest
+    image: ghcr.io/liyue201/quantum-cryptography:latest
     pull_policy: always
     container_name: qcc-web
     ports:
