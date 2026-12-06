@@ -18,24 +18,35 @@ COPY cmd cmd
 COPY internal internal
 RUN CGO_ENABLED=0 go build -o /out/bkcc-server ./cmd/server
 
-# 阶段三：运行镜像
-# 保留 Go toolchain（供进程内沙箱编译示例）+ Python/qiskit（供量子示例）。
-# 注意用 bookworm(glibc) 而非 alpine(musl)：qiskit-aer 含 C++ 扩展，alpine 无可用 wheel。
-FROM golang:1.25-bookworm
-WORKDIR /app
+# 阶段三：只提取 Go toolchain（供进程内沙箱编译 Go 示例），不把它用作运行基础镜像。
+FROM golang:1.25-bookworm AS gotool
 
+# 阶段四：运行镜像
+# 基础镜像换成同样 glibc 的 python slim，省掉 golang:bookworm（~1GB）里用不上的
+# gcc/git/开发栈等发行版内容，只保留必需的 /usr/local/go + /opt/venv（Python/qiskit）。
+# 注意仍须用 glibc 而非 alpine(musl)：qiskit-aer 含 C++ 扩展，alpine 无可用 wheel。
+FROM python:3.12-slim-bookworm
+WORKDIR /app
+COPY requirements.txt ./
+
+COPY --from=gotool /usr/local/go /usr/local/go
 COPY --from=build /out/bkcc-server /usr/local/bin/bkcc-server
 
-# 安装 Python3 + qiskit（安装到 venv，并以非 root 运行；exec 沙箱用 PATH 中的 python3 解析到它）。
+# qiskit-aer 的 manylinux wheel 在运行期链接 libgomp（OpenMP），slim 镜像需显式安装；
+# git 供 Go 沙箱拉取外部模块，与原 golang 基础镜像行为保持一致。
+# Python 装进 /opt/venv，exec 沙箱用 PATH 中的 python3 解析到它。
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 python3-venv python3-pip \
+ && apt-get install -y --no-install-recommends libgomp1 git \
  && python3 -m venv /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir qiskit qiskit-aer \
- && apt-get purge -y python3-pip \
- && apt-get autoremove -y \
+ && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt \
  && rm -rf /var/lib/apt/lists/*
 
-ENV PATH="/opt/venv/bin:${PATH}"
+# CGO_ENABLED=0：运行镜像不带 gcc，Go 沙箱一律纯静态编译（与后端二进制一致）。
+# GOTOOLCHAIN=local：禁止 go 工具链在运行时自动联网下载换版。
+ENV GOROOT=/usr/local/go \
+    CGO_ENABLED=0 \
+    GOTOOLCHAIN=local \
+    PATH="/opt/venv/bin:/usr/local/go/bin:${PATH}"
 
 # 以非 root 身份运行。
 # 沙箱(exec)需要可写且可"执行"的工作区（注意：tmpfs/noexec 挂载点无法运行二进制），

@@ -1,0 +1,16 @@
+# 生产环境编排：使用远程已发布镜像（不本地构建）。
+# 部署：docker compose -f docker-compose.prod.yml up -d
+# 更新到最新：docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d
+services:
+  qcc:
+    # 远程镜像：tag 由 CI 发布（ghcr.io/<owner>/<repo>）
+    # 若需固定版本，将 :latest 改为具体 tag（如 :1.2.3）
+    image: ghcr.io/liyue201/quantum-cryptocraphy:latest
+    pull_policy: always
+    container_name: qcc-web
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    environment:
+      # exec=进程内沙箱（MVP，适合教学演示）；生产可改 docker（需额外配置数据卷与 Docker 套接字，谨慎）
+      SANDBOX_BACKEND: "exec"
